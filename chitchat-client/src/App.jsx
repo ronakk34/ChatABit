@@ -155,6 +155,23 @@ export default function App() {
     const pc = new RTCPeerConnection(ICE_SERVERS);
     peersRef.current[peerId] = pc;
 
+    pc.oniceconnectionstatechange = () => {
+      const state = pc.iceConnectionState;
+      if (state === 'failed') {
+        pc.close();
+        delete peersRef.current[peerId];
+        socketRef.current?.emit('request-reconnect', { targetId: peerId });
+      } else if (state === 'disconnected') {
+        setTimeout(() => {
+          if (peersRef.current[peerId]?.iceConnectionState === 'disconnected') {
+            pc.close();
+            delete peersRef.current[peerId];
+            socketRef.current?.emit('request-reconnect', { targetId: peerId });
+          }
+        }, 3000);
+      }
+    };
+
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => {
         pc.addTrack(track, localStreamRef.current);
@@ -223,6 +240,19 @@ export default function App() {
       await pc.setLocalDescription(answer);
       socket.emit('webrtc-answer', { targetId: senderId, answer });
     });
+    socket.on('peer-reconnect', async ({ fromId }) => {
+      if (!fromId) return;
+
+      if (peersRef.current[fromId]) {
+        peersRef.current[fromId].close();
+        delete peersRef.current[fromId];
+      }
+
+      const pc = createPeerConnection(fromId);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('webrtc-offer', { targetId: fromId, offer });
+    });
 
     socket.on('webrtc-answer', async ({ senderId, answer }) => {
       const pc = peersRef.current[senderId];
@@ -282,6 +312,7 @@ export default function App() {
       socket.off('room-error');
       socket.off('user-joined');
       socket.off('webrtc-offer');
+      socket.off('peer-reconnect');
       socket.off('webrtc-answer');
       socket.off('ice-candidate');
       socket.off('user-left');
@@ -569,9 +600,8 @@ export default function App() {
                     <button
                       key={lang}
                       onClick={() => setSelectedLang(lang)}
-                      className={`relative px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                        active ? 'text-[#08080a]' : 'text-zinc-400 hover:text-zinc-200'
-                      }`}
+                      className={`relative px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${active ? 'text-[#08080a]' : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
                     >
                       {active && (
                         <motion.span
@@ -651,11 +681,10 @@ export default function App() {
                                   src={getAvatarSrc(u)}
                                   alt={u.name}
                                   title={u.name}
-                                  className={`w-8 h-8 rounded-full object-cover bg-zinc-900 ring-2 ${
-                                    u.isSpeaking && !u.isMuted
-                                      ? 'ring-amber-300/80'
-                                      : 'ring-[#0e0e12]'
-                                  }`}
+                                  className={`w-8 h-8 rounded-full object-cover bg-zinc-900 ring-2 ${u.isSpeaking && !u.isMuted
+                                    ? 'ring-amber-300/80'
+                                    : 'ring-[#0e0e12]'
+                                    }`}
                                 />
                               </div>
                             ))}
@@ -744,11 +773,10 @@ export default function App() {
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.88 }}
                         transition={SPRING_SNAPPY}
-                        className={`relative flex flex-col items-center justify-center p-6 rounded-2xl border transition-colors duration-300 ${
-                          speaking
-                            ? 'bg-[#121217] border-amber-300/40'
-                            : 'bg-[#0e0e12] border-white/[0.06]'
-                        }`}
+                        className={`relative flex flex-col items-center justify-center p-6 rounded-2xl border transition-colors duration-300 ${speaking
+                          ? 'bg-[#121217] border-amber-300/40'
+                          : 'bg-[#0e0e12] border-white/[0.06]'
+                          }`}
                       >
                         {isHostMe && !isMe && (
                           <button
@@ -829,11 +857,10 @@ export default function App() {
                 <motion.button
                   whileTap={{ scale: 0.92 }}
                   onClick={toggleMute}
-                  className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-medium transition cursor-pointer ${
-                    isMuted
-                      ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
-                      : 'bg-white/[0.06] text-zinc-100 hover:bg-white/[0.1]'
-                  }`}
+                  className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-medium transition cursor-pointer ${isMuted
+                    ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                    : 'bg-white/[0.06] text-zinc-100 hover:bg-white/[0.1]'
+                    }`}
                 >
                   {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-amber-300" />}
                   <span>{isMuted ? 'Unmute' : 'Mic On'}</span>
@@ -860,9 +887,8 @@ export default function App() {
             </div>
 
             <aside
-              className={`fixed inset-y-0 right-0 z-40 w-80 sm:w-96 bg-[#0b0b0e]/95 backdrop-blur-2xl border-l border-white/[0.06] flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] lg:static lg:translate-x-0 ${
-                isChatOpen ? 'translate-x-0' : 'translate-x-full'
-              }`}
+              className={`fixed inset-y-0 right-0 z-40 w-80 sm:w-96 bg-[#0b0b0e]/95 backdrop-blur-2xl border-l border-white/[0.06] flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] lg:static lg:translate-x-0 ${isChatOpen ? 'translate-x-0' : 'translate-x-full'
+                }`}
             >
               <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]">
                 <span className="font-mono-code text-[11px] uppercase tracking-[0.2em] text-zinc-400">
@@ -1055,3 +1081,4 @@ function RemoteAudio({ stream }) {
   }, [stream]);
   return <audio ref={audioRef} autoPlay playsInline />;
 }
+

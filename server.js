@@ -173,6 +173,13 @@ io.on('connection', (socket) => {
       handleLeave(roomId);
     }
   });
+
+  socket.on('request-reconnect', ({ targetId }) => {
+  if (targetId) {
+    io.to(targetId).emit('peer-reconnect', { fromId: socket.id });
+  }
+  });
+
 });
 
 const distPath = path.join(__dirname, 'chitchat-client', 'dist');
@@ -185,3 +192,6 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`ChatABit server running on http://localhost:${PORT}`);
 });
+
+
+
