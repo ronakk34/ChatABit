@@ -1,0 +1,4 @@
+node_modules/
+chitchat-client/node_modules/
+chitchat-client/dist/
+.env
